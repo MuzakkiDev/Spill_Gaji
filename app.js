@@ -134,91 +134,6 @@ function getActiveFilters() {
   };
 }
 
-function setSaveButtonState(button, state) {
-  const base = "rounded-md px-3 py-1 text-xs font-medium text-white disabled:cursor-not-allowed";
-  if (state === "saving") {
-    button.textContent = "Menyimpan...";
-    button.className = `${base} bg-slate-500`;
-    return;
-  }
-  if (state === "saved") {
-    button.textContent = "Tersimpan";
-    button.className = `${base} bg-emerald-600`;
-    setTimeout(() => {
-      button.textContent = "Simpan";
-      button.className = `${base} bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-300`;
-    }, 1500);
-    return;
-  }
-  if (state === "error") {
-    button.textContent = "Gagal";
-    button.className = `${base} bg-rose-600`;
-    setTimeout(() => {
-      button.textContent = "Simpan";
-      button.className = `${base} bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-300`;
-    }, 1800);
-    return;
-  }
-  button.textContent = "Simpan";
-  button.className = `${base} bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-300`;
-}
-
-async function saveOvertime(row, inputEl, saveBtn, errorEl, upahCell, totalCell) {
-  errorEl.textContent = "";
-  errorEl.classList.add("hidden");
-
-  if (!row.jam_masuk) {
-    errorEl.textContent = "Tidak hadir; lembur tidak berlaku.";
-    errorEl.classList.remove("hidden");
-    return;
-  }
-
-  const rawValue = inputEl.value.trim();
-  const parsed = Number(rawValue);
-  if (rawValue === "" || !Number.isFinite(parsed) || parsed < 0 || parsed > MAX_OVERTIME_HOURS) {
-    errorEl.textContent = `Isi angka 0 s/d ${MAX_OVERTIME_HOURS} jam.`;
-    errorEl.classList.remove("hidden");
-    inputEl.focus();
-    return;
-  }
-
-  const jamLembur = Math.round(parsed * 100) / 100;
-  inputEl.disabled = true;
-  saveBtn.disabled = true;
-  setSaveButtonState(saveBtn, "saving");
-
-  const { data, error } = await sb
-    .from("absensi_harian")
-    .update({ jam_lembur: jamLembur })
-    .eq("id", row.id)
-    .select("id, jam_lembur")
-    .single();
-
-  inputEl.disabled = false;
-  saveBtn.disabled = false;
-
-  if (error) {
-    setSaveButtonState(saveBtn, "error");
-    errorEl.textContent = error.message;
-    errorEl.classList.remove("hidden");
-    setStatus(`Gagal menyimpan lembur: ${error.message}`, "error");
-    return;
-  }
-
-  row.jam_lembur = data.jam_lembur;
-  inputEl.value = String(data.jam_lembur);
-  const pay = calculateDailyPay(row);
-  upahCell.textContent = formatRupiah(pay.upahLembur);
-  totalCell.textContent = formatRupiah(pay.totalGaji);
-
-  setSaveButtonState(saveBtn, "saved");
-  updateSummaryCards(filterRows(loadedRows, getActiveFilters()));
-  setStatus(
-    `Jam lembur ${row.karyawan?.nama_lengkap || row.nik} (${formatDateDisplay(row.tanggal)}) diperbarui.`,
-    "success",
-  );
-}
-
 function renderFilteredView() {
   const filtered = filterRows(loadedRows, getActiveFilters());
   updateSummaryCards(filtered);
@@ -277,54 +192,24 @@ function renderRows(rows) {
       ),
     );
 
-    const lemburCell = document.createElement("td");
-    lemburCell.className = "px-4 py-3 whitespace-nowrap";
-    const editor = document.createElement("div");
-    editor.className = "flex items-center gap-2";
-
-    const input = document.createElement("input");
-    input.type = "number";
-    input.min = "0";
-    input.max = String(MAX_OVERTIME_HOURS);
-    input.step = "0.5";
-    input.value = pay.isPresent ? String(row.jam_lembur ?? 0) : "0";
-    input.disabled = !pay.isPresent;
-    input.setAttribute(
-      "aria-label",
-      `Jam lembur ${nama} tanggal ${formatDateDisplay(row.tanggal)}`,
+    const jamLemburDisplay = pay.isPresent
+      ? `${Math.min(MAX_OVERTIME_HOURS, Math.max(0, Number(row.jam_lembur) || 0))} jam`
+      : "0 jam";
+    tr.appendChild(
+      createCell(jamLemburDisplay, "px-4 py-3 whitespace-nowrap text-slate-700 tabular-nums"),
     );
-    input.className =
-      "w-20 rounded-md border border-slate-300 px-2 py-1 text-sm tabular-nums focus:border-indigo-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400";
-
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "button";
-    saveBtn.disabled = !pay.isPresent;
-    setSaveButtonState(saveBtn, "idle");
-
-    const errorEl = document.createElement("p");
-    errorEl.className = "hidden mt-1 text-xs text-rose-600";
-
-    const upahCell = createCell(
-      formatRupiah(pay.upahLembur),
-      "px-4 py-3 whitespace-nowrap text-right tabular-nums",
+    tr.appendChild(
+      createCell(
+        formatRupiah(pay.upahLembur),
+        "px-4 py-3 whitespace-nowrap text-right tabular-nums",
+      ),
     );
-    const totalCell = createCell(
-      formatRupiah(pay.totalGaji),
-      "px-4 py-3 whitespace-nowrap text-right font-semibold text-slate-900 tabular-nums",
+    tr.appendChild(
+      createCell(
+        formatRupiah(pay.totalGaji),
+        "px-4 py-3 whitespace-nowrap text-right font-semibold text-slate-900 tabular-nums",
+      ),
     );
-
-    saveBtn.addEventListener("click", () =>
-      saveOvertime(row, input, saveBtn, errorEl, upahCell, totalCell),
-    );
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") saveBtn.click();
-    });
-
-    editor.append(input, saveBtn);
-    lemburCell.append(editor, errorEl);
-    tr.appendChild(lemburCell);
-    tr.appendChild(upahCell);
-    tr.appendChild(totalCell);
     tbody.appendChild(tr);
   }
 }
